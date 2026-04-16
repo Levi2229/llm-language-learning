@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, useTemplateRef } from "vue";
 import { containsHanScript, isMandarinTargetLanguage } from "../utils/mandarin";
+import { apiUrl } from "../utils/apiOrigin";
 import { audioBlobFromResponse } from "../utils/ttsAudio";
 
 const props = withDefaults(
@@ -113,7 +114,7 @@ function playWithRate(playbackRate: number) {
   revokeUrl();
   void (async () => {
     try {
-      const res = await fetch("/api/tts/qwen", {
+      const res = await fetch(apiUrl("/api/tts/qwen"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: props.hanziText.trim() }),

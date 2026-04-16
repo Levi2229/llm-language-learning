@@ -1,4 +1,5 @@
 import path from "node:path";
+import os from "node:os";
 import dotenv from "dotenv";
 import express from "express";
 import cors from "cors";
@@ -16,6 +17,21 @@ import { SettingsService } from "./services/SettingsService.js";
 import { createApiRouter } from "./routes/apiRouter.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
+/** Bind to all interfaces so other devices on your LAN can use the app (set to 127.0.0.1 to disable). */
+const HOST = process.env.HOST ?? "0.0.0.0";
+
+function ipv4LanAddresses(): string[] {
+  const out: string[] = [];
+  const nets = os.networkInterfaces();
+  for (const list of Object.values(nets)) {
+    if (!list) continue;
+    for (const net of list) {
+      const v4 = net.family === "IPv4" || String(net.family) === "4";
+      if (v4 && !net.internal) out.push(net.address);
+    }
+  }
+  return out;
+}
 const dataDir = getDefaultDataDir();
 
 const entryRepo = new JsonFileEntryRepository(dataDir);
@@ -57,9 +73,18 @@ async function warmup(): Promise<void> {
 
 warmup()
   .then(() => {
-    app.listen(PORT, () => {
-      console.log(`API listening on http://localhost:${PORT}`);
+    app.listen(PORT, HOST, () => {
+      console.log(`API listening on http://127.0.0.1:${PORT} (host ${HOST})`);
       console.log(`DATA_DIR=${dataDir}`);
+      if (HOST !== "127.0.0.1" && HOST !== "::1") {
+        const ips = ipv4LanAddresses();
+        if (ips.length > 0) {
+          console.log("On your phone or other devices, try:");
+          for (const ip of ips) {
+            console.log(`  http://${ip}:${PORT}`);
+          }
+        }
+      }
     });
   })
   .catch((e) => {

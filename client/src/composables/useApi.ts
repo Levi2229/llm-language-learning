@@ -1,3 +1,5 @@
+import { apiUrl } from "../utils/apiOrigin";
+
 export class ApiError extends Error {
   status: number;
   body: unknown;
@@ -14,7 +16,7 @@ export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(apiUrl(path), { ...init, headers });
   const text = await res.text();
   let body: unknown = null;
   if (text) {

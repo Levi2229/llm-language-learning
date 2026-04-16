@@ -13,6 +13,7 @@ import {
   mandarinTokenChipLabel,
   mandarinTokenSpeechLine,
 } from "../utils/mandarin";
+import { apiUrl } from "../utils/apiOrigin";
 import { audioBlobFromResponse, audioBlobUrlToBase64Parts } from "../utils/ttsAudio";
 import { useEntriesStore } from "../stores/entriesStore";
 import { useSettingsStore } from "../stores/settingsStore";
@@ -65,7 +66,7 @@ function scheduleTtsPrefetchAfterTranslate(tr: TranslateResult, targetLang: stri
   const phraseSpeech = mandarinSpeechLine(tr.translatedText, tr.transliteration, targetLang).trim();
   if (isMandarinTargetLanguage(targetLang) && containsHanScript(phraseSpeech)) {
     phraseTtsPending.value = true;
-    void fetch("/api/tts/qwen", {
+    void fetch(apiUrl("/api/tts/qwen"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: phraseSpeech }),
@@ -90,7 +91,7 @@ function scheduleTtsPrefetchAfterTranslate(tr: TranslateResult, targetLang: stri
     const ttext = mandarinTokenSpeechLine(t.surface, t.transliteration, targetLang).trim();
     if (!containsHanScript(ttext)) return;
     if (ttext === phraseSpeech) return;
-    void fetch("/api/tts/qwen", {
+    void fetch(apiUrl("/api/tts/qwen"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: ttext }),
@@ -270,7 +271,7 @@ async function onSave() {
     <h1 class="page-title">Lookup</h1>
     <p class="muted">
       Type a phrase, translate, then save it. Translation uses local Ollama (deepseek-r1:8b). For Mandarin targets the
-      app shows pinyin for study while keeping Hanzi for speech.
+      app shows pinyin derived from the Hanzi for study while keeping Hanzi for speech.
     </p>
 
     <div class="stack">

@@ -1,5 +1,6 @@
 import type { TranslateRequest, TranslateResult } from "@phrasebook/shared";
 import type { ITranslationProvider } from "./ITranslationProvider.js";
+import { pinyinFromHanzi } from "./mandarinPinyin.js";
 
 const DEFAULT_BASE = "http://127.0.0.1:11434";
 
@@ -11,10 +12,9 @@ Translate from English to Simplified Chinese.
 Preserve meaning, tone, and formatting.
 Use natural Mandarin.
 
-Return ONLY one JSON object with exactly two string keys, no markdown, no code fences, no text before or after the JSON:
-{"hanzi":"...","pinyin":"..."}
-- "hanzi": the translation using Simplified Chinese characters only (no Latin letters).
-- "pinyin": the full phrase in Hanyu Pinyin with tone marks on vowels (e.g. wǒ méiyǒu); use lowercase Latin letters only; use spaces between words where natural; do not omit tones or use plain ASCII syllables.`;
+Return ONLY one JSON object with exactly one string key "hanzi", no markdown, no code fences, no text before or after the JSON:
+{"hanzi":"..."}
+- "hanzi": the translation using Simplified Chinese characters only (no Latin letters). Do not include pinyin; pronunciation is derived separately.`;
 
 function isZh(code: string): boolean {
   const c = code.toLowerCase();
@@ -31,10 +31,9 @@ Translate to Simplified Chinese.
 Preserve meaning, tone, and formatting.
 Use natural Mandarin.
 
-Return ONLY one JSON object with exactly two string keys, no markdown, no code fences, no text before or after the JSON:
-{"hanzi":"...","pinyin":"..."}
-- "hanzi": the translation using Simplified Chinese characters only (no Latin letters).
-- "pinyin": the full phrase in Hanyu Pinyin with tone marks on vowels; use lowercase Latin letters only; use spaces between words where natural; do not omit tones or use plain ASCII syllables.`;
+Return ONLY one JSON object with exactly one string key "hanzi", no markdown, no code fences, no text before or after the JSON:
+{"hanzi":"..."}
+- "hanzi": the translation using Simplified Chinese characters only (no Latin letters). Do not include pinyin; pronunciation is derived separately.`;
 
 function buildSystemPrompt(req: TranslateRequest): string {
   if (isZh(req.targetLanguage) && isEn(req.sourceLanguage)) {
@@ -88,11 +87,10 @@ function parseJsonObjectWithKeys(raw: string, keys: readonly string[]): Record<s
   return o;
 }
 
-function parseZhHanziPinyin(content: string): { hanzi: string; pinyin: string } {
-  const o = parseJsonObjectWithKeys(content, ["hanzi", "pinyin"]);
+function parseZhHanziOnly(content: string): { hanzi: string } {
+  const o = parseJsonObjectWithKeys(content, ["hanzi"]);
   return {
     hanzi: stripNoise(o.hanzi as string),
-    pinyin: stripNoise(o.pinyin as string),
   };
 }
 
@@ -159,17 +157,21 @@ export class OllamaChatTranslationProvider implements ITranslationProvider {
     const content = extractMessageContent(data);
 
     if (isZh(req.targetLanguage)) {
-      const { hanzi, pinyin } = parseZhHanziPinyin(content);
-      if (!hanzi || !pinyin) {
+      const { hanzi } = parseZhHanziOnly(content);
+      if (!hanzi) {
+        throw new Error("OLLAMA_EMPTY_TRANSLATION");
+      }
+      const py = pinyinFromHanzi(hanzi);
+      if (!py) {
         throw new Error("OLLAMA_EMPTY_TRANSLATION");
       }
       return {
         translatedText: hanzi,
-        transliteration: pinyin,
+        transliteration: py,
         tokens: [
           {
             surface: hanzi,
-            transliteration: pinyin,
+            transliteration: py,
             meaning: req.sourceText.trim(),
             partOfSpeech: null,
           },

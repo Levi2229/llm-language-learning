@@ -13,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "close"): void;
   (e: "save", token: Token): void;
+  (e: "persist-token-tts", payload: { tokenId: string; blob: Blob }): void;
 }>();
 
 const draft = ref<Token | null>(null);
@@ -66,6 +67,12 @@ function save() {
   emit("save", draft.value);
   emit("close");
 }
+
+function onTokenTtsFetched(blob: Blob) {
+  if (!draft.value?.id) return;
+  if (draft.value.ttsAudioBase64?.trim()) return;
+  emit("persist-token-tts", { tokenId: draft.value.id, blob });
+}
 </script>
 
 <template>
@@ -84,6 +91,7 @@ function save() {
             :target-language="targetLanguage"
             :stored-audio-base64="draft.ttsAudioBase64 ?? null"
             :stored-audio-mime-type="draft.ttsAudioMimeType ?? null"
+            @fetched-tts="onTokenTtsFetched"
           />
           <button type="button" class="btn btn-ghost" @click="emit('close')">Close</button>
         </div>

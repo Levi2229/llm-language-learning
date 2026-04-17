@@ -14,7 +14,8 @@ import {
   mandarinTokenSpeechLine,
 } from "../utils/mandarin";
 import { apiUrl } from "../utils/apiOrigin";
-import { audioBlobFromResponse, audioBlobUrlToBase64Parts } from "../utils/ttsAudio";
+import { randomTokenId } from "../utils/randomId";
+import { audioBlobFromResponse, audioBlobToBase64Parts, audioBlobUrlToBase64Parts } from "../utils/ttsAudio";
 import { useEntriesStore } from "../stores/entriesStore";
 import { useSettingsStore } from "../stores/settingsStore";
 
@@ -30,8 +31,11 @@ const error = ref("");
 const result = ref<TranslateResult | null>(null);
 
 const phraseTtsBlobUrl = ref<string | null>(null);
+/** Same audio as phraseTtsBlobUrl; used for save without fetch(blob:) on mobile. */
+const phraseTtsBlob = ref<Blob | null>(null);
 const phraseTtsPending = ref(false);
 const tokenTtsBlobUrls = ref<(string | null)[]>([]);
+const tokenTtsBlobs = ref<(Blob | null)[]>([]);
 let phrasePrefetchGen = 0;
 
 function revokePhraseTtsUrl() {
@@ -39,6 +43,7 @@ function revokePhraseTtsUrl() {
     URL.revokeObjectURL(phraseTtsBlobUrl.value);
     phraseTtsBlobUrl.value = null;
   }
+  phraseTtsBlob.value = null;
 }
 
 function revokeTokenTtsUrls() {
@@ -50,6 +55,7 @@ function revokeTokenTtsUrls() {
     }
   }
   tokenTtsBlobUrls.value = [];
+  tokenTtsBlobs.value = [];
 }
 
 function invalidateTtsPrefetch() {
@@ -62,6 +68,7 @@ function invalidateTtsPrefetch() {
 function scheduleTtsPrefetchAfterTranslate(tr: TranslateResult, targetLang: string) {
   const gen = phrasePrefetchGen;
   tokenTtsBlobUrls.value = tr.tokens.map(() => null);
+  tokenTtsBlobs.value = tr.tokens.map(() => null);
 
   const phraseSpeech = mandarinSpeechLine(tr.translatedText, tr.transliteration, targetLang).trim();
   if (isMandarinTargetLanguage(targetLang) && containsHanScript(phraseSpeech)) {
@@ -77,6 +84,7 @@ function scheduleTtsPrefetchAfterTranslate(tr: TranslateResult, targetLang: stri
         const blob = await audioBlobFromResponse(res);
         if (gen !== phrasePrefetchGen) return;
         revokePhraseTtsUrl();
+        phraseTtsBlob.value = blob;
         phraseTtsBlobUrl.value = URL.createObjectURL(blob);
       })
       .catch(() => undefined)
@@ -108,6 +116,9 @@ function scheduleTtsPrefetchAfterTranslate(tr: TranslateResult, targetLang: stri
         if (prev) URL.revokeObjectURL(prev);
         next[idx] = url;
         tokenTtsBlobUrls.value = next;
+        const nextBlobs = tokenTtsBlobs.value.slice();
+        if (idx < nextBlobs.length) nextBlobs[idx] = blob;
+        tokenTtsBlobs.value = nextBlobs;
       })
       .catch(() => undefined);
   });
@@ -165,7 +176,7 @@ async function onTranslate() {
 
 function buildTokensFromResult(tr: TranslateResult): Token[] {
   return tr.tokens.map((t) => ({
-    id: crypto.randomUUID(),
+    id: randomTokenId(),
     surface: t.surface,
     transliteration: t.transliteration,
     meaning: t.meaning,
@@ -209,13 +220,30 @@ function tokenTtsSharesPhrasePrefetch(idx: number): boolean {
   return ttext === phrase;
 }
 
-async function audioPartsFromBlobUrl(url: string | null): Promise<{ base64: string; mimeType: string } | null> {
-  if (!url) return null;
+async function ttsPartsForSave(
+  blob: Blob | null,
+  url: string | null,
+): Promise<{ base64: string; mimeType: string } | null> {
   try {
-    return await audioBlobUrlToBase64Parts(url);
+    if (blob) return await audioBlobToBase64Parts(blob);
+    if (url) return await audioBlobUrlToBase64Parts(url);
+    return null;
   } catch {
     return null;
   }
+}
+
+function tokenBlobForSave(idx: number): Blob | null {
+  const own = tokenTtsBlobs.value[idx];
+  if (own) return own;
+  const tr = result.value;
+  if (!tr) return null;
+  const phrase = mandarinSpeechLine(tr.translatedText, tr.transliteration, targetLanguage.value).trim();
+  const t = tr.tokens[idx];
+  if (!t) return null;
+  const ttext = mandarinTokenSpeechLine(t.surface, t.transliteration, targetLanguage.value).trim();
+  if (ttext === phrase && phraseTtsBlob.value) return phraseTtsBlob.value;
+  return null;
 }
 
 async function onSave() {
@@ -225,11 +253,12 @@ async function onSave() {
   try {
     const now = new Date().toISOString();
     const built = buildTokensFromResult(result.value);
-    const phraseParts = await audioPartsFromBlobUrl(phraseTtsBlobUrl.value);
+    const phraseParts = await ttsPartsForSave(phraseTtsBlob.value, phraseTtsBlobUrl.value);
     const tokensWithTts = await Promise.all(
       built.map(async (tok, idx) => {
-        const url = tokenTtsPrefetchedUrlForIdx(idx);
-        const p = await audioPartsFromBlobUrl(url);
+        const blob = tokenBlobForSave(idx);
+        const url = blob ? null : tokenTtsPrefetchedUrlForIdx(idx);
+        const p = await ttsPartsForSave(blob, url);
         if (!p) return tok;
         return { ...tok, ttsAudioBase64: p.base64, ttsAudioMimeType: p.mimeType };
       }),
@@ -370,6 +399,7 @@ async function onSave() {
           </select>
         </div>
 
+        <p v-if="error" class="error">{{ error }}</p>
         <button type="button" class="btn btn-primary" :disabled="busy || !canSave" @click="onSave">Save entry</button>
       </section>
     </div>

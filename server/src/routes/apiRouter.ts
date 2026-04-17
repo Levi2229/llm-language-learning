@@ -16,6 +16,7 @@ export function createApiRouter(deps: {
   importExport: ImportExportService;
 }): Router {
   const r = Router();
+
   const translate = createTranslateController();
   const qwenTts = createQwenTtsController();
   const entryCtl = createEntriesController(deps.entries, deps.reviews);

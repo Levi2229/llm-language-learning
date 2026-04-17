@@ -1,7 +1,7 @@
 import path from "node:path";
 import os from "node:os";
 import dotenv from "dotenv";
-import express from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import fs from "node:fs";
 import { getDefaultDataDir, getMonorepoRoot } from "./utils/paths.js";
@@ -45,7 +45,29 @@ const importExportService = new ImportExportService(entryRepo, settingsRepo, rev
 
 const app = express();
 app.use(cors());
+
+app.use((req, _res, next) => {
+  if (req.originalUrl.startsWith("/api")) {
+    console.log(
+      `[api] >> ${req.method} ${req.originalUrl} len=${req.headers["content-length"] ?? "?"} origin=${String(req.headers.origin ?? "")}`,
+    );
+  }
+  next();
+});
+
 app.use(express.json({ limit: "32mb" }));
+
+app.use((req, res, next) => {
+  if (!req.originalUrl.startsWith("/api")) {
+    next();
+    return;
+  }
+  const t = Date.now();
+  res.on("finish", () => {
+    console.log(`[api] << ${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - t}ms`);
+  });
+  next();
+});
 
 app.use(
   "/api",
@@ -56,6 +78,31 @@ app.use(
     importExport: importExportService,
   }),
 );
+
+app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+  if (err instanceof SyntaxError && "body" in err) {
+    console.error("[api] invalid JSON", {
+      method: req.method,
+      url: req.originalUrl,
+      message: err.message,
+      origin: req.headers.origin,
+    });
+    res.status(400).json({ error: "INVALID_JSON" });
+    return;
+  }
+  const maybe = err as { type?: string; status?: number; length?: number };
+  if (maybe.type === "entity.too.large") {
+    console.error("[api] body too large", {
+      method: req.method,
+      url: req.originalUrl,
+      limit: maybe.length,
+      origin: req.headers.origin,
+    });
+    res.status(413).json({ error: "PAYLOAD_TOO_LARGE" });
+    return;
+  }
+  next(err);
+});
 
 const clientDist = path.join(getMonorepoRoot(), "client", "dist");
 if (process.env.NODE_ENV === "production" && fs.existsSync(clientDist)) {
@@ -76,6 +123,7 @@ warmup()
     app.listen(PORT, HOST, () => {
       console.log(`API listening on http://127.0.0.1:${PORT} (host ${HOST})`);
       console.log(`DATA_DIR=${dataDir}`);
+      console.log("[api] Logging: lines prefixed with [api] >> / << for every /api request (watch this terminal).");
       if (HOST !== "127.0.0.1" && HOST !== "::1") {
         const ips = ipv4LanAddresses();
         if (ips.length > 0) {

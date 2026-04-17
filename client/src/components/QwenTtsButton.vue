@@ -4,6 +4,11 @@ import { containsHanScript, isMandarinTargetLanguage } from "../utils/mandarin";
 import { apiUrl } from "../utils/apiOrigin";
 import { audioBlobFromResponse } from "../utils/ttsAudio";
 
+const emit = defineEmits<{
+  /** Fired after TTS was fetched from the API and playback started (not prefetched or stored clips). */
+  fetchedTts: [blob: Blob];
+}>();
+
 const props = withDefaults(
   defineProps<{
     hanziText: string;
@@ -125,6 +130,7 @@ function playWithRate(playbackRate: number) {
       const blob = await audioBlobFromResponse(res);
       objectUrl = URL.createObjectURL(blob);
       await startPlaybackFromSrc(objectUrl, playbackRate);
+      emit("fetchedTts", blob);
     } catch {
       revokeUrl();
     } finally {

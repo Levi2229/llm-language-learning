@@ -9,6 +9,7 @@ import {
   mandarinSpeechLine,
   mandarinTokenChipLabel,
 } from "../utils/mandarin";
+import { audioBlobToBase64Parts } from "../utils/ttsAudio";
 import { useEntriesStore } from "../stores/entriesStore";
 import { useSettingsStore } from "../stores/settingsStore";
 
@@ -118,6 +119,40 @@ async function onDelete() {
     busy.value = false;
   }
 }
+
+async function onPhraseTtsFetched(blob: Blob) {
+  if (!entry.value || entry.value.phraseTtsAudioBase64?.trim()) return;
+  try {
+    const parts = await audioBlobToBase64Parts(blob);
+    entry.value = await entries.update({
+      ...entry.value,
+      phraseTtsAudioBase64: parts.base64,
+      phraseTtsAudioMimeType: parts.mimeType,
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+async function onPersistTokenTts(payload: { tokenId: string; blob: Blob }) {
+  if (!entry.value) return;
+  const tok = entry.value.tokens.find((x) => x.id === payload.tokenId);
+  if (!tok || tok.ttsAudioBase64?.trim()) return;
+  try {
+    const parts = await audioBlobToBase64Parts(payload.blob);
+    const nextTokens = entry.value.tokens.map((x) =>
+      x.id === payload.tokenId
+        ? { ...x, ttsAudioBase64: parts.base64, ttsAudioMimeType: parts.mimeType }
+        : x,
+    );
+    entry.value = await entries.update({ ...entry.value, tokens: nextTokens });
+    if (activeToken.value?.id === payload.tokenId) {
+      activeToken.value = entry.value.tokens.find((t) => t.id === payload.tokenId) ?? null;
+    }
+  } catch {
+    /* ignore */
+  }
+}
 </script>
 
 <template>
@@ -159,6 +194,7 @@ async function onDelete() {
               :target-language="entry.targetLanguage"
               :stored-audio-base64="entry.phraseTtsAudioBase64 ?? null"
               :stored-audio-mime-type="entry.phraseTtsAudioMimeType ?? null"
+              @fetched-tts="onPhraseTtsFetched"
             />
           </span>
         </div>
@@ -219,6 +255,7 @@ async function onDelete() {
       :target-language="entry.targetLanguage"
       @close="sheetOpen = false"
       @save="onSaveToken"
+      @persist-token-tts="onPersistTokenTts"
     />
   </div>
   <div v-else>

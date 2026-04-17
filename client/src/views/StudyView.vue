@@ -8,6 +8,7 @@ import {
   mandarinDisplayLine,
   mandarinSpeechLine,
 } from "../utils/mandarin";
+import { audioBlobToBase64Parts } from "../utils/ttsAudio";
 import { useEntriesStore } from "../stores/entriesStore";
 import { useSettingsStore } from "../stores/settingsStore";
 
@@ -109,6 +110,21 @@ async function grade(rating: ReviewRating) {
   await entries.review(e.id, rating);
   nextCard();
 }
+
+async function onStudyPhraseTtsFetched(blob: Blob) {
+  const e = current.value;
+  if (!e || e.phraseTtsAudioBase64?.trim()) return;
+  try {
+    const parts = await audioBlobToBase64Parts(blob);
+    await entries.update({
+      ...e,
+      phraseTtsAudioBase64: parts.base64,
+      phraseTtsAudioMimeType: parts.mimeType,
+    });
+  } catch {
+    /* ignore */
+  }
+}
 </script>
 
 <template>
@@ -152,6 +168,7 @@ async function grade(rating: ReviewRating) {
               :target-language="current.targetLanguage"
               :stored-audio-base64="current.phraseTtsAudioBase64 ?? null"
               :stored-audio-mime-type="current.phraseTtsAudioMimeType ?? null"
+              @fetched-tts="onStudyPhraseTtsFetched"
             />
           </div>
         </div>

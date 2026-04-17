@@ -38,7 +38,11 @@ export default defineConfig({
     }),
   ],
   server: {
-    host: true,
+    // Explicit IPv4 bind is more reliable on Windows than host: true (IPv6 / dual-stack quirks).
+    host: "0.0.0.0",
+    strictPort: true,
+    // Avoid rare "Blocked request. This host is not allowed" when opening via LAN hostname or odd Host headers.
+    allowedHosts: true,
     port: 5173,
     proxy: {
       "/api": {
@@ -48,7 +52,9 @@ export default defineConfig({
     },
   },
   preview: {
-    host: true,
+    host: "0.0.0.0",
+    strictPort: true,
+    allowedHosts: true,
     port: 4173,
     proxy: {
       "/api": {

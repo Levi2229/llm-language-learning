@@ -29,6 +29,12 @@ export function createEntriesController(entries: EntryService, reviews: ReviewSe
 
     create: async (req: Request, res: Response) => {
       const body = req.body as Partial<Entry>;
+      const phraseLen =
+        typeof body.phraseTtsAudioBase64 === "string" ? body.phraseTtsAudioBase64.length : 0;
+      const tokenCount = Array.isArray(body.tokens) ? body.tokens.length : 0;
+      console.log(
+        `[entries:create] sourceTextLen=${String(body.sourceText ?? "").length} tokens=${tokenCount} phraseTtsB64Len=${phraseLen} target=${String(body.targetLanguage ?? "")}`,
+      );
       try {
         const now = new Date().toISOString();
         const phraseB64 =
@@ -57,7 +63,9 @@ export function createEntriesController(entries: EntryService, reviews: ReviewSe
           lastReviewedAt: body.lastReviewedAt ?? null,
         });
         res.status(201).json(row);
+        console.log(`[entries:create] ok id=${row.id}`);
       } catch (e) {
+        console.error("[entries:create] error", e);
         res.status(400).json({ error: "CREATE_FAILED" });
       }
     },
@@ -105,6 +113,7 @@ export function createEntriesController(entries: EntryService, reviews: ReviewSe
         const saved = await entries.update(next);
         res.json(saved);
       } catch (e) {
+        console.error(`[entries:update] id=${req.params.id} error`, e);
         res.status(400).json({ error: "UPDATE_FAILED" });
       }
     },

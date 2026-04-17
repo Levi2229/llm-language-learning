@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
-import type { EntryStatus } from "@phrasebook/shared";
+import type { Entry, EntryStatus } from "@phrasebook/shared";
 import { LANGUAGE_OPTIONS } from "../constants/languages";
-import { containsHanScript, isMandarinTargetLanguage, mandarinDisplayLine } from "../utils/mandarin";
+import QwenTtsButton from "../components/QwenTtsButton.vue";
+import { containsHanScript, isMandarinTargetLanguage, mandarinDisplayLine, mandarinSpeechLine } from "../utils/mandarin";
+import { audioBlobToBase64Parts } from "../utils/ttsAudio";
 import { useEntriesStore } from "../stores/entriesStore";
 
 const entries = useEntriesStore();
@@ -46,6 +48,25 @@ function fmtDate(iso: string) {
     return iso;
   }
 }
+
+async function persistEntryPhraseTts(entryId: string, blob: Blob) {
+  const e = entries.items.find((x) => x.id === entryId);
+  if (!e || (e.phraseTtsAudioBase64?.trim())) return;
+  try {
+    const parts = await audioBlobToBase64Parts(blob);
+    await entries.update({
+      ...e,
+      phraseTtsAudioBase64: parts.base64,
+      phraseTtsAudioMimeType: parts.mimeType,
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+function entryPhraseSpeech(e: Entry): string {
+  return mandarinSpeechLine(e.translatedText, e.transliteration, e.targetLanguage);
+}
 </script>
 
 <template>
@@ -85,20 +106,36 @@ function fmtDate(iso: string) {
 
       <ul class="list">
         <li v-for="e in filtered" :key="e.id" class="card item">
-          <RouterLink class="item-link" :to="`/entry/${e.id}`">
-            <div class="row">
-              <div class="status">{{ e.status }}</div>
-              <div class="muted small">{{ fmtDate(e.createdAt) }}</div>
-            </div>
-            <div class="src">{{ e.sourceText }}</div>
-            <div class="dst">{{ mandarinDisplayLine(e.translatedText, e.transliteration) }}</div>
+          <div class="item-row">
+            <RouterLink class="item-link grow" :to="`/entry/${e.id}`">
+              <div class="row">
+                <div class="status">{{ e.status }}</div>
+                <div class="muted small">{{ fmtDate(e.createdAt) }}</div>
+              </div>
+              <div class="src">{{ e.sourceText }}</div>
+              <div class="dst">{{ mandarinDisplayLine(e.translatedText, e.transliteration) }}</div>
+              <div
+                v-if="isMandarinTargetLanguage(e.targetLanguage) && e.transliteration && containsHanScript(e.translatedText)"
+                class="muted pin"
+              >
+                {{ e.translatedText }}
+              </div>
+            </RouterLink>
             <div
-              v-if="isMandarinTargetLanguage(e.targetLanguage) && e.transliteration && containsHanScript(e.translatedText)"
-              class="muted pin"
+              v-if="isMandarinTargetLanguage(e.targetLanguage) && containsHanScript(entryPhraseSpeech(e).trim())"
+              class="item-play"
+              @click.stop
             >
-              {{ e.translatedText }}
+              <QwenTtsButton
+                compact
+                :hanzi-text="entryPhraseSpeech(e)"
+                :target-language="e.targetLanguage"
+                :stored-audio-base64="e.phraseTtsAudioBase64 ?? null"
+                :stored-audio-mime-type="e.phraseTtsAudioMimeType ?? null"
+                @fetched-tts="(b) => persistEntryPhraseTts(e.id, b)"
+              />
             </div>
-          </RouterLink>
+          </div>
         </li>
       </ul>
 
@@ -128,9 +165,27 @@ function fmtDate(iso: string) {
   overflow: hidden;
 }
 
+.item-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.25rem;
+}
+
+.item-link.grow {
+  flex: 1;
+  min-width: 0;
+}
+
 .item-link {
   display: block;
   padding: 1rem;
+}
+
+.item-play {
+  display: flex;
+  align-items: flex-start;
+  padding: 0.65rem 0.65rem 0.65rem 0;
+  flex-shrink: 0;
 }
 
 .row {
